@@ -1,0 +1,21 @@
+{
+  "name": "ecommerce-pern-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Full-stack e-commerce app: Express REST API with Postgres sessions and a React storefront",
+  "scripts": {
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:reset": "npm run db:reset --prefix backend",
+    "setup": "npm install --prefix backend && npm install --prefix frontend && npm run db:setup --prefix backend && npm run db:seed --prefix backend",
+    "api": "npm run dev --prefix backend",
+    "web": "npm start --prefix frontend",
+    "dev": "concurrently -n api,web -c cyan,green \"npm run api\" \"npm run web\"",
+    "build": "npm run build --prefix frontend",
+    "test": "npm test --prefix frontend -- --watchAll=false",
+    "test:api": "npm run smoke --prefix backend"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

@@ -1,0 +1,513 @@
+openapi: 3.0.3
+info:
+  title: E-Commerce REST API
+  version: 1.0.0
+  description: >
+    REST API for an e-commerce storefront. Authentication is cookie-session based:
+    sign in through `/api/auth/login` (or a third-party provider) and the browser
+    carries the `ecommerce.sid` cookie on subsequent requests.
+
+servers:
+  - url: http://localhost:5000
+    description: Local development
+
+tags:
+  - name: Auth
+  - name: Products
+  - name: Cart
+  - name: Orders
+  - name: Users
+
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        email: { type: string, example: shopper@example.com }
+        firstName: { type: string, nullable: true, example: Ada }
+        lastName: { type: string, nullable: true, example: Lovelace }
+        created: { type: string, format: date-time }
+
+    Product:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Aeropress Coffee Maker }
+        description: { type: string }
+        price:
+          type: integer
+          description: Price in cents.
+          example: 3999
+        image: { type: string, nullable: true }
+
+    CartItem:
+      type: object
+      properties:
+        cartItemId: { type: integer, example: 12 }
+        productId: { type: integer, example: 1 }
+        name: { type: string }
+        description: { type: string }
+        image: { type: string, nullable: true }
+        price: { type: integer, description: Unit price in cents. }
+        qty: { type: integer, example: 2 }
+
+    Cart:
+      type: object
+      properties:
+        id: { type: integer }
+        userId: { type: integer }
+        isActive: { type: boolean }
+        total:
+          type: integer
+          description: Sum of price x qty across all items, in cents.
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CartItem' }
+
+    OrderItem:
+      type: object
+      properties:
+        id: { type: integer }
+        orderId: { type: integer }
+        productId: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        image: { type: string, nullable: true }
+        price: { type: integer }
+        qty: { type: integer }
+
+    Order:
+      type: object
+      properties:
+        id: { type: integer }
+        userId: { type: integer }
+        total: { type: integer, description: Order total in cents. }
+        status: { type: string, enum: [PENDING, COMPLETE], example: COMPLETE }
+        created: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrderItem' }
+
+    AuthSession:
+      type: object
+      properties:
+        loggedIn: { type: boolean }
+        user: { $ref: '#/components/schemas/User' }
+        cart: { $ref: '#/components/schemas/Cart' }
+
+    Error:
+      type: object
+      properties:
+        message: { type: string }
+        status: { type: integer }
+
+  responses:
+    Unauthorized:
+      description: No valid login session.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: The resource belongs to another user.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource not found.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+paths:
+  /api/health:
+    get:
+      tags: [Auth]
+      summary: Service health probe
+      responses:
+        '200':
+          description: The API is up.
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account and sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, example: shopper@example.com }
+                password: { type: string, minLength: 8, example: hunter2hunter2 }
+                firstName: { type: string, example: Ada }
+                lastName: { type: string, example: Lovelace }
+      responses:
+        '201':
+          description: Account created and signed in.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+        '400':
+          description: Invalid email or a password shorter than 8 characters.
+        '409':
+          description: The email address is already registered.
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        '200':
+          description: Signed in.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+        '401':
+          description: Incorrect email or password.
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Sign out and destroy the session
+      responses:
+        '200':
+          description: Signed out.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/auth/logged_in:
+    get:
+      tags: [Auth]
+      summary: Report the current session state
+      description: >
+        Always returns 200. `loggedIn` is false when there is no session, which is
+        how the frontend decides whether to show signed-in navigation.
+      responses:
+        '200':
+          description: Current session state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+
+  /api/auth/providers:
+    get:
+      tags: [Auth]
+      summary: List which third-party logins are configured
+      responses:
+        '200':
+          description: Provider availability.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  google: { type: boolean }
+                  facebook: { type: boolean }
+
+  /api/auth/google:
+    get:
+      tags: [Auth]
+      summary: Begin Google OAuth
+      responses:
+        '302':
+          description: Redirect to Google's consent screen.
+        '501':
+          description: Google login is not configured on this server.
+
+  /api/auth/google/callback:
+    get:
+      tags: [Auth]
+      summary: Google OAuth callback
+      responses:
+        '302':
+          description: Redirect back to the client app.
+
+  /api/auth/facebook:
+    get:
+      tags: [Auth]
+      summary: Begin Facebook OAuth
+      responses:
+        '302':
+          description: Redirect to Facebook's consent screen.
+        '501':
+          description: Facebook login is not configured on this server.
+
+  /api/auth/facebook/callback:
+    get:
+      tags: [Auth]
+      summary: Facebook OAuth callback
+      responses:
+        '302':
+          description: Redirect back to the client app.
+
+  /api/products:
+    get:
+      tags: [Products]
+      summary: List products
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string }
+          description: Case-insensitive match against name and description.
+        - in: query
+          name: limit
+          schema: { type: integer }
+        - in: query
+          name: offset
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Matching products.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Product' }
+
+  /api/products/{productId}:
+    get:
+      tags: [Products]
+      summary: Get one product
+      parameters:
+        - in: path
+          name: productId
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: The product.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/carts/mine:
+    get:
+      tags: [Cart]
+      summary: Get the signed-in user's active cart
+      responses:
+        '200':
+          description: The active cart with its items and total.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/carts/mine/items:
+    post:
+      tags: [Cart]
+      summary: Add a product to the cart
+      description: Adding a product already in the cart increases its quantity.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [productId]
+              properties:
+                productId: { type: integer, example: 1 }
+                qty: { type: integer, default: 1, example: 2 }
+      responses:
+        '201':
+          description: The updated cart.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/carts/mine/items/{cartItemId}:
+    put:
+      tags: [Cart]
+      summary: Change a line item's quantity
+      parameters:
+        - in: path
+          name: cartItemId
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [qty]
+              properties:
+                qty: { type: integer, minimum: 1, example: 3 }
+      responses:
+        '200':
+          description: The updated cart.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [Cart]
+      summary: Remove a line item from the cart
+      parameters:
+        - in: path
+          name: cartItemId
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: The updated cart.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/carts/mine/checkout:
+    post:
+      tags: [Cart]
+      summary: Convert the cart into an order
+      description: >
+        Payment is simulated. The card details are validated for shape only, never
+        stored, and no charge is made. The order, its items and the cart
+        conversion are written in a single transaction.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentInfo]
+              properties:
+                paymentInfo:
+                  type: object
+                  required: [cardholderName, cardNumber, expiry, cvv]
+                  properties:
+                    cardholderName: { type: string, example: Ada Lovelace }
+                    cardNumber: { type: string, example: '4242424242424242' }
+                    expiry: { type: string, example: 12/29 }
+                    cvv: { type: string, example: '123' }
+      responses:
+        '201':
+          description: The completed order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400':
+          description: The cart is empty or the payment details are incomplete.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/orders:
+    get:
+      tags: [Orders]
+      summary: List the signed-in user's order history
+      responses:
+        '200':
+          description: Orders, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Order' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/orders/{orderId}:
+    get:
+      tags: [Orders]
+      summary: Get one order with its items
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: The order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/users/me:
+    get:
+      tags: [Users]
+      summary: Get the signed-in user's profile
+      responses:
+        '200':
+          description: The profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/users/{userId}:
+    get:
+      tags: [Users]
+      summary: Get a profile
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: The profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Users]
+      summary: Update your own profile
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName: { type: string }
+                lastName: { type: string }
+                email: { type: string }
+      responses:
+        '200':
+          description: The updated profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: That email address is already registered.
